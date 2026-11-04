@@ -1,10 +1,11 @@
 import factory
-from .models import BaseModel, UserModel, UserStatsModel, db
+from .models import BaseModel, UserModel, UserStatsModel
+from app.db import SessionLocal
 
 class BaseFactory(factory.alchemy.SQLAlchemyModelFactory):
     class Meta:
         abstract = True
-        sqlalchemy_session = db.session
+        sqlalchemy_session_factory = SessionLocal
         sqlalchemy_session_persistence = 'commit'
 
 class UserFactory(BaseFactory):

@@ -16,8 +16,15 @@ from app.db import SessionLocal
 from app.models import UserModel
 from app.firebase import firebase
 from app.config import logger
+from sqlalchemy.ext.asyncio import AsyncSession
 
-async def get_or_create_user_from_token(token: dict) -> UserModel:
+async def get_session():
+    async with SessionLocal() as session:
+        yield session
+
+SessionDep = Annotated[AsyncSession, Depends(get_session)]
+
+async def get_or_create_user_from_token(token: dict, session: SessionDep) -> UserModel:
     try:
         u: auth.UserRecord = await asyncio.to_thread(auth.get_user_by_email, token["email"])
     except auth.UserNotFoundError as e:
@@ -29,27 +36,27 @@ async def get_or_create_user_from_token(token: dict) -> UserModel:
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Authentication service error",
         ) from e
-    async with SessionLocal() as session:
-        statement = select(UserModel).where(
-            or_(UserModel.firebase_uid == u.uid, UserModel.email == u.email)
-        ).options(selectinload(UserModel.stats))
-        user = await session.scalar(statement)
-        if user:
-            return user
-
-        if not u.display_name:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST, detail="Full name is null!"
-            )
-        user = UserModel(firebase_uid=u.uid, username=u.display_name, email=u.email)
-        session.add(user)
-        await session.commit()
-        await session.refresh(user)
-        await session.refresh(user, attribute_names=["stats"])
+    statement = select(UserModel).where(
+        or_(UserModel.firebase_uid == u.uid, UserModel.email == u.email)
+    ).options(selectinload(UserModel.stats))
+    user = await session.scalar(statement)
+    if user:
         return user
 
+    if not u.display_name:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail="Full name is null!"
+        )
+    user = UserModel(firebase_uid=u.uid, username=u.display_name, email=u.email)
+    session.add(user)
+    await session.commit()
+    await session.refresh(user)
+    await session.refresh(user, attribute_names=["stats"])
+    return user
+
 async def get_current_user(
-    token: Annotated[HTTPBearer | str, Depends(HTTPBearer())]
+    token: Annotated[HTTPBearer | str, Depends(HTTPBearer())],
+    session: SessionDep,
 ) -> UserModel:
     try:
         # If using http
@@ -59,7 +66,7 @@ async def get_current_user(
         else:
             token = auth.verify_id_token(token, firebase)
             
-        user = await get_or_create_user_from_token(token)
+        user = await get_or_create_user_from_token(token, session)
     except (
         ValueError,
         InvalidIdTokenError,
@@ -72,16 +79,15 @@ async def get_current_user(
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, detail="Invalid id token!")
     return user
 
-async def get_user(identifier: str | int):
-    async with SessionLocal() as session:
-        statement = select(UserModel).where(
-            or_(UserModel.firebase_uid == identifier, UserModel.email == identifier)
-        ).options(selectinload(UserModel.stats))
-        user = await session.scalar(statement)
+async def get_user(identifier: str | int, session: SessionDep):
+    statement = select(UserModel).where(
+        or_(UserModel.firebase_uid == identifier, UserModel.email == identifier)
+    ).options(selectinload(UserModel.stats))
+    user = await session.scalar(statement)
 
-        if not user:
-            raise HTTPException(status.HTTP_404_NOT_FOUND, detail="User not found!")
-        return user
+    if not user:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, detail="User not found!")
+    return user
 
 current_user_dependency = Depends(get_current_user)
 CurrentUserDep = Annotated[UserModel, current_user_dependency]

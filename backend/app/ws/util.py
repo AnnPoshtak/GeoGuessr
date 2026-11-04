@@ -1,6 +1,7 @@
 from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 from app.core import game_room
+from app.db import SessionLocal
 from app.schemas import FullPlayerDataSchema, UserPublicSchema
 from app.models import UserModel
 from app.core.scheduler import scheduler
@@ -16,12 +17,14 @@ async def get_user_by_sid(sid: str, namespace: str) -> UserModel | None:
     data = await sio.get_session(sid, namespace=namespace)
     if not data or not data['firebase_uid']:
         return
-    user = await get_user(data['firebase_uid'])
+    async with SessionLocal() as session:
+        user = await get_user(data['firebase_uid'], session)
     return user
 
 async def save_user_session(sid: str, auth: dict, namespace: str) -> UserModel | None:
     try:
-        user = await get_current_user(auth["token"])
+        async with SessionLocal() as session:
+            user = await get_current_user(auth["token"], session)
         data = UserPublicSchema.model_validate(user).model_dump()
         await sio.save_session(sid, data, namespace=namespace)
         return user
@@ -68,8 +71,6 @@ async def join_game_currently_in(sid: str, namespace: str) -> bool:
     return True
 
 async def get_full_player_data(game_key: str, player_id: int) -> dict:
-    from app.db import SessionLocal
-
     async with SessionLocal() as session:
         u = await session.scalar(
             select(UserModel)

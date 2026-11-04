@@ -1,4 +1,5 @@
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+from sqlalchemy.orm import scoped_session
 
 from app.config import settings
 
@@ -7,4 +8,5 @@ engine = create_async_engine(
     pool_pre_ping=True,
     pool_recycle=3600,
 )
-SessionLocal = async_sessionmaker(engine, expire_on_commit=False)
+
+SessionLocal = scoped_session(async_sessionmaker(engine, expire_on_commit=False))
