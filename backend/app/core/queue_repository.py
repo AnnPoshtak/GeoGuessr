@@ -129,7 +129,7 @@ class GameQueueRepository():
 
     
     async def create_room(self, players: list, teams: dict = None) -> str:
-        from . import game_room
+        from . import room_rep
         '''Creates a GameRoomRepository and returns game key'''
         if len(set(players)) < 2:
             raise ValueError('At least two players are required to start a game!')
@@ -138,5 +138,5 @@ class GameQueueRepository():
         
         TEAMS = teams or settings.game_teams
         players = self.form_teams(players, TEAMS)
-        game_key = await game_room.create_game(players)
+        game_key = await room_rep.create_game(players)
         return game_key

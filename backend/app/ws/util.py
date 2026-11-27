@@ -1,6 +1,6 @@
 from sqlalchemy import select
 from sqlalchemy.orm import selectinload
-from app.core import game_room
+from app.core import room_rep
 from app.db import SessionLocal
 from app.schemas import FullPlayerDataSchema, UserPublicSchema
 from app.models import UserModel
@@ -36,7 +36,7 @@ async def join_game(sid: str, player_id: int, game_key: str, namespace: str):
     if not game_key:
         return
     await sio.enter_room(sid, game_key, namespace=namespace)
-    await game_room.join_game(player_id, game_key)
+    await room_rep.join_game(player_id, game_key)
     await sio.emit('game_joined', {
         'game_key': game_key
     }, to=game_key, namespace=namespace)
@@ -47,12 +47,12 @@ async def join_game_currently_in(sid: str, namespace: str) -> bool:
     if not current_user:
         return False
 
-    game_key = await game_room.get_current_game(current_user.firebase_uid)
+    game_key = await room_rep.get_current_game(current_user.firebase_uid)
     if not game_key:
         return False
 
     await join_game(sid, current_user.firebase_uid, game_key, namespace)
-    player = await game_room.get_player(game_key, current_user.firebase_uid)
+    player = await room_rep.get_player(game_key, current_user.firebase_uid)
     safe_remove_job(f'send_disconnect_event:{current_user.firebase_uid}')
 
     if player:
@@ -66,7 +66,7 @@ async def join_game_currently_in(sid: str, namespace: str) -> bool:
                     namespace=namespace
                 )
             safe_remove_job(record_job_name)
-            await game_room.set_is_connected(game_key, current_user.firebase_uid, True)
+            await room_rep.set_is_connected(game_key, current_user.firebase_uid, True)
 
     return True
 
@@ -77,7 +77,7 @@ async def get_full_player_data(game_key: str, player_id: int) -> dict:
             .where(UserModel.firebase_uid == player_id)
             .options(selectinload(UserModel.stats))
         )
-    player = await game_room.get_player(game_key, player_id)
+    player = await room_rep.get_player(game_key, player_id)
     player_data = player.model_dump(mode='json')
     player_data.update(UserPublicSchema.model_validate(u).model_dump())
     return FullPlayerDataSchema.model_validate(player_data).model_dump(mode='json')

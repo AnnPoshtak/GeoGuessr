@@ -48,7 +48,6 @@ class GameRoomRepository():
             raise ValueError('At least 2 teams must have at least one player!')
         if len(players) < MIN_PLAYERS:
             raise ValueError(f'players length must be at least {MIN_PLAYERS}!')
-        
         location = get_random_location()
         redis_players = []
         teams = []

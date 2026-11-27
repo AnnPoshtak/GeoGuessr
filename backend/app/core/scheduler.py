@@ -7,7 +7,7 @@ from app.models import UserModel
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from apscheduler.jobstores.redis import RedisJobStore
 from redis import ConnectionPool
-from app.core import game_queue, game_room
+from app.core import queue_rep, room_rep
 
 pool = ConnectionPool.from_url(settings.REDIS_CACHE_URL)
 jobstores = {
@@ -18,11 +18,11 @@ scheduler = AsyncIOScheduler(jobstores=jobstores, jobdefaults=settings.SCHEDULER
 
 async def record_technical_defeat(game_key: str, team: str) -> None:
     from app.ws import sio
-    game = await game_room.get_game(game_key)
+    game = await room_rep.get_game(game_key)
     if not game:
         return
     teams = [t for t in game.teams if t.name != team]
-    winning_team = await game_room.get_winning_team(game_key, teams)
+    winning_team = await room_rep.get_winning_team(game_key, teams)
     game = game.model_dump(mode='json')
     await sio.emit(
         'game_end',
@@ -30,12 +30,12 @@ async def record_technical_defeat(game_key: str, team: str) -> None:
             'winner': winning_team.model_dump(mode='json'),
             'target': game['target'],
             'teams': game['teams'],
-            'scores': await game_room.get_scores(game_key),
+            'scores': await room_rep.get_scores(game_key),
         }, 
         to=game_key, 
         namespace='/game'
     )
-    await game_room.end_game(game_key)
+    await room_rep.end_game(game_key)
 
 async def send_disconnect_event(game_key: str, user_id: str) -> None:
     from app.schemas import UserPublicSchema
@@ -50,13 +50,13 @@ async def send_disconnect_event(game_key: str, user_id: str) -> None:
         return
     if not game_key:
         return
-    player = await game_room.get_player(game_key, user.firebase_uid)
+    player = await room_rep.get_player(game_key, user.firebase_uid)
     if not player or not player.is_connected:
         return
     if game_key:
-        await game_room.set_is_connected(game_key, user.firebase_uid, False)
+        await room_rep.set_is_connected(game_key, user.firebase_uid, False)
         run_time = datetime.datetime.now(tz=datetime.timezone.utc) + datetime.timedelta(seconds=settings.defeat_team_interval)
-        team = await game_room.get_team(game_key, player.team)
+        team = await room_rep.get_team(game_key, player.team)
         record_defeat = True
         for p in team.players:
             if p.is_connected:
@@ -93,11 +93,11 @@ async def send_queue_leave_event(user_id: str):
         )
     if not user:
         return
-    if not await game_queue.is_player_in_queue(user_id):
+    if not await queue_rep.is_player_in_queue(user_id):
         return
-    key = await game_queue.get_player_queue(user_id)
-    await game_queue.leave_queue(user_id, key)
-    queue = await game_queue.get_queue(key)
+    key = await queue_rep.get_player_queue(user_id)
+    await queue_rep.leave_queue(user_id, key)
+    queue = await queue_rep.get_queue(key)
     await sio.emit(
         'queue_left',
         {
@@ -109,7 +109,7 @@ async def send_queue_leave_event(user_id: str):
 
 async def send_real_target(game_key: str):
     from app.ws import sio
-    game = await game_room.get_game(game_key)
+    game = await room_rep.get_game(game_key)
     if not game:
         return
     
@@ -125,7 +125,7 @@ async def send_real_target(game_key: str):
 async def send_inactivity_kick_notification(sid: str, user_id: str):
     from app.ws import sio
     from app.ws.util import get_job_seconds_left
-    game_key = await game_room.get_current_game(user_id)
+    game_key = await room_rep.get_current_game(user_id)
     if not game_key:
         return
     job = scheduler.get_job(f'inactivity_kick:{user_id}')
