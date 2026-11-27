@@ -3,23 +3,23 @@ from datetime import datetime, timezone
 import pytest
 from pydantic import ValidationError
 
-from app.schemas import MapLocation, StreetViewLocation, UserSchema
+from app.schemas import MapLocation, StreetViewLocation, UserPublicSchema
 
 
 def test_user_schema_serializes_nested_stats():
     user = {
         "firebase_uid": "user-1",
         "username": "alice",
-        "created_at": datetime(2024, 1, 1, tzinfo=timezone.utc),
-        "updated_at": datetime(2024, 1, 2, tzinfo=timezone.utc),
+        "created_at": datetime(2024, 1, 1),
+        "updated_at": datetime(2024, 1, 2),
         "stats": {"id": 2, "total_score": 42, "user_id": "user-1"},
     }
 
-    payload = UserSchema.model_validate(user).model_dump(mode="json")
+    payload = UserPublicSchema.model_validate(user).model_dump(mode="json")
 
     assert payload["username"] == "alice"
     assert payload["stats"]["total_score"] == 42
-    assert payload["created_at"] == "2024-01-01T00:00:00+00:00"
+    assert payload["created_at"] == "2024-01-01T00:00:00"
 
 
 def test_guess_schema_rejects_invalid_payload():

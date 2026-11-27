@@ -1,30 +1,29 @@
 import pytest
 import random
-from flask import url_for
 
 def test_random_location(client, mocker):
     loc1 = {
-        'lat': 100,
-        'lng': 200,
-        'heding': 90
+        'lat': 100.0,
+        'lng': 200.0,
+        'heading': 90.0
     }
     loc2 = loc1.copy()
     loc2['lat'] = 250
     mocker.patch.object(random, 'choice', return_value=loc2)
-    mocker.patch('app.blueprints.game.locations.EUROPE_LOCATIONS', [loc1, loc2])
-    resp = client.get(url_for('game.random_location'))
+    mocker.patch('app.locations.EUROPE_LOCATIONS', [loc1, loc2])
+    resp = client.get('/single-player/random_location/')
 
     assert resp.status_code == 200
-    assert resp.get_json() == loc2
+    assert resp.json() == loc2
 
 def test_submit_location_no_loc(client):
-    resp = client.post(url_for('game.submit_location'), json={
+    resp = client.post('/single-player/submit_location/', json={
         'heading': 17
     })
 
-    assert resp.status_code == 400
+    assert resp.status_code == 422
 
-def test_submit_location(client, mocker, app):
+def test_submit_location(client, mocker, create_session_cookie):
     loc1 = {
         'lat': 16.5,
         'lng': 15.6
@@ -33,17 +32,15 @@ def test_submit_location(client, mocker, app):
         'lat': 17.5,
         'lng': 22.6
     }
-    mocker.patch('app.blueprints.game.locations.calculate_line_distance', return_value=15)
-    mocker.patch('app.blueprints.game.locations.calculate_score', return_value=122)
-    with app.test_request_context():
-        with client.session_transaction() as sess:
-            sess['location'] = loc1
-        resp = client.post(url_for('game.submit_location'), json={
-            'guess': guess
-        })
+    mocker.patch('app.routes.single_player.calculate_line_distance', return_value=15)
+    mocker.patch('app.routes.single_player.calculate_score', return_value=122)
+    
+    resp = client.post('/single-player/submit_location/', json=guess, cookies={
+        'session': create_session_cookie({'location': loc1})
+    })
 
     assert resp.status_code == 200
-    assert resp.get_json()['distance'] == 15
-    assert resp.get_json()['score'] == 122
-    assert resp.get_json()['guess'] == guess
-    assert resp.get_json()['target'] == loc1
+    assert resp.json()['distance'] == 15
+    assert resp.json()['score'] == 122
+    assert resp.json()['guess'] == guess
+    assert resp.json()['target'] == loc1

@@ -1,16 +1,10 @@
 import pytest
 from app.core.util import *
+from app.schemas import MapLocation
 
 def test_calculate_line_distance():
-    loc1 = {
-        "lat": 48.8566,
-        "lng": 2.3522
-    }
-
-    loc2 = {
-        "lat": 52.52,
-        "lng": 13.4050
-    }
+    loc1 = MapLocation(lat=48.8566, lng=2.3522)
+    loc2 = MapLocation(lat=52.52, lng=13.4050)
     exp_res = 877464
     assert math.ceil(calculate_line_distance(loc1, loc2)) == exp_res
 
