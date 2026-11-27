@@ -11,10 +11,12 @@ from aredis_om import Migrator
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     from .core.scheduler import scheduler
-    scheduler.start()
+    if not scheduler.running:
+        scheduler.start()
     await Migrator().run()
     yield
-    scheduler.shutdown()
+    if scheduler.running:
+        scheduler.shutdown()
 
 
 app = FastAPI(lifespan=lifespan)
