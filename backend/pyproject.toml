@@ -4,3 +4,4 @@ testpaths = ["tests"]
 strict_markers = true
 python_files = ["tests.py", "test_*.py", "*_test.py"]
 markers = ["slow"]
+asyncio_mode = "auto"
