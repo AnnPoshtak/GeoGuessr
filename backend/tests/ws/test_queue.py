@@ -1,152 +1,180 @@
 import asyncio
-import json
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
-from app.factories import UserFactory
 from app.core.scheduler import scheduler
-from flask_login import login_user
-from app import game_room, game_queue
+from app.core import room_rep, queue_rep
+from app.models import Player
 from app.ws.util import join_game_currently_in
 
-def test_queue_join_empty(socket_client, mocker, app):
-    mocker.patch.object(game_queue, 'join_queue', return_value=None)
-    mocker.patch.object(game_queue, 'get_queue_key', return_value='testqueue')
-    u = UserFactory()
-    mocker.patch.object(game_queue, 'get_queue', return_value=[u.firebase_uid])
-    with app.test_request_context():
-        login_user(u)
-    socket_client.connect('/queue')
-    socket_client.emit('join', {
+
+@pytest.mark.asyncio
+async def test_queue_join_empty(sio_client, sio_url, mocker, u):
+    mocker.patch.object(queue_rep, 'join_queue', return_value=None)
+    mocker.patch.object(queue_rep, 'get_queue_key', return_value='testqueue')
+    
+    mocker.patch.object(queue_rep, 'get_queue', return_value=[u.firebase_uid])
+    mocker.patch.object(queue_rep, 'get_player_queue', return_value=None)
+    mocker.patch('app.ws.util.get_current_user', return_value=u)
+    await sio_client.connect(sio_url, namespace='/queue')
+    await sio_client.emit('join', {
         'player_count': 2,
-    }, namespace='/queue')
-    assert 'queue_joined' == socket_client.get_received('/queue')[0]['name']
-
-def test_queue_join_empty_no_args(socket_client, mocker, app):
-    u = UserFactory()
-    with app.test_request_context():
-        login_user(u)
-    socket_client.connect('/queue')
-    socket_client.emit('join', namespace='/queue')
-    assert len(socket_client.get_received('/queue')) == 0
-
-def test_queue_join_wrong_player_count_type(socket_client, mocker, app):
-    u = UserFactory()
-    with app.test_request_context():
-        login_user(u)
-    socket_client.connect('/queue')
-    socket_client.emit('join', {
-        'player_count': 'string'
-    }, namespace='/queue')
-    assert socket_client.get_received('/queue')[0]['args'] == 'You have tried to join the wrong queue!'
-
-def test_queue_join_wrong_player_count(socket_client, mocker, app):
-    u = UserFactory()
-    with app.test_request_context():
-        login_user(u)
-    socket_client.connect('/queue')
-    socket_client.emit('join', {
-        'player_count': 16
-    }, namespace='/queue')
-    assert socket_client.get_received('/queue')[0]['args'] == 'You have tried to join the wrong queue!'
-
-def test_queue_join_in_game(socket_client, mocker, app):
-    u = UserFactory()
-    with app.test_request_context():
-        login_user(u)
-    game_key = 'test'
-    mocker.patch.object(game_room, 'get_current_game', return_value=game_key)
-    mocker.patch.object(game_room, 'get_player', return_value={
-        'team': 'test'
     })
-    socket_client.connect('/queue')
-    socket_client.emit('join', {
-        'player_count': 2
-    }, namespace='/queue')
-    resp = socket_client.get_received('/queue')
-    assert len(resp) == 2
-    assert resp[0]['name'] == 'game_joined'
-    assert resp[1]['name'] == 'message'
-    assert resp[1]['args'] == "You can't join a queue when you are in active game"
+    e = await sio_client.receive()
+    assert 'queue_joined' == e[0]
 
-def test_queue_join_non_empty(socket_client, mocker, app):
-    mocker.patch.object(game_queue, 'join_queue', return_value='test')
-    mocker.patch.object(game_queue, 'get_queue_key', return_value='testqueue')
-    u = UserFactory()
-    mocker.patch.object(game_queue, 'get_queue', return_value=[u.firebase_uid])
-    with app.test_request_context():
-        login_user(u)
-    socket_client.connect('/queue')
-    socket_client.emit('join', {
-        'player_count': 2,
-    }, namespace='/queue')
-    resp = socket_client.get_received('/queue')[0]
-    assert resp['name'] == 'game_started'
-    assert resp['args'][0]['game_key'] == 'test'
 
-def test_queue_join_leave(socket_client, mocker, app, client):
-    leave_spy = mocker.spy(game_queue, 'leave_queue')
-    u = UserFactory()
-    mocker.patch.object(game_queue, 'get_queue', return_value=[])
-    with app.test_request_context():
-        login_user(u)
-    socket_client.connect('/queue')
-    socket_client.emit('join', {'player_count': 2}, namespace='/queue')
-    socket_client.emit('leave', namespace='/queue')
-    resp = socket_client.get_received('/queue')
-    assert 'queue_joined' == resp[0]['name']
-    assert 'queue_left' == resp[1]['name']
-    assert leave_spy.call_count == 1
-    assert resp[1]['args'][0]['queue'] == []
+@pytest.mark.asyncio
+async def test_queue_join_empty_no_args(sio_client, sio_url, mocker):
+    
+    await sio_client.connect(sio_url, namespace='/queue')
+    await sio_client.emit('join')
+    resp = await sio_client.receive()
+    assert resp[1] == 'Please select the queue you wish to join'
 
-def test_queue_leave_in_game(socket_client, app, client):
-    u = UserFactory()
-    with app.test_request_context():
-        login_user(u)
-    socket_client.connect('/queue')
-    socket_client.emit('leave', namespace='/queue')
-    assert socket_client.get_received('/queue')[0]['args'] == 'You have to be in the queue to leave it!'
 
-def test_queue_leave_player_not_in_queue(socket_client, mocker, app, client):
-    mocker.patch.object(game_queue, 'is_player_in_queue', return_value=False)
-    u = UserFactory()
-    with app.test_request_context():
-        login_user(u)
-    socket_client.connect('/queue')
-    socket_client.emit('leave', namespace='/queue')
-    assert socket_client.get_received('/queue')[0]['args'] == 'You have to be in the queue to leave it!'
+@pytest.mark.asyncio
+async def test_queue_join_wrong_player_count_type(sio_client, sio_url, mocker):
+    
+    await sio_client.connect(sio_url, namespace='/queue')
+    await sio_client.emit('join', {
+        'player_count': 'string'
+    })
+    resp = await sio_client.receive()
+    assert resp[1] == 'You have tried to join the wrong queue!'
 
-def test_queue_leave_success(socket_client, mocker, app):
-    mocker.patch.object(game_queue, 'is_player_in_queue', return_value=True)
-    u = UserFactory()
-    mocker.patch.object(game_queue, 'get_queue', return_value=[])
-    with app.test_request_context():
-        login_user(u)
-    socket_client.connect('/queue')
-    socket_client.emit('leave', namespace='/queue')
-    resp = socket_client.get_received('/queue')
-    assert len(resp) == 0
 
-def test_queue_quick_reconnect(socket_client, mocker, app):
-    u = UserFactory()
-    with app.test_request_context():
-        login_user(u)
+@pytest.mark.asyncio
+async def test_queue_join_wrong_player_count(sio_client, sio_url, mocker):
+    
+    await sio_client.connect(sio_url, namespace='/queue')
+    await sio_client.emit('join', {
+        'player_count': 16
+    })
+    resp = await sio_client.receive()
+    assert resp[1] == 'You have tried to join the wrong queue!'
+
+
+@pytest.mark.asyncio
+async def test_queue_join_in_game(sio_client, sio_url, mocker, u):
+    
     game_key = 'test'
-    socket_client.connect('/queue')
-    socket_client.emit('join', {
+    mocker.patch.object(room_rep, 'get_current_game', return_value=game_key)
+    mocker.patch.object(room_rep, 'get_player', return_value=Player(
+        firebase_uid=u.firebase_uid,
+        team='test',
+        is_connected=False,
+    ))
+    await sio_client.connect(sio_url, namespace='/queue')
+    await sio_client.emit('join', {
         'player_count': 2
-    }, namespace='/queue')
-    mocker.patch.object(game_queue, 'get_player_queue', return_value=game_key)
-    socket_client.disconnect('/queue')
+    })
+    resp = await sio_client.receive()
+    assert resp[0] == 'game_joined'
+    resp = await sio_client.receive()
+    assert resp[0] == 'message'
+    assert resp[1] == "You can't join a queue when you are in active game"
+
+
+@pytest.mark.asyncio
+async def test_queue_join_non_empty(sio_client, sio_url, mocker, u):
+    mocker.patch.object(queue_rep, 'join_queue', return_value='test')
+    mocker.patch.object(queue_rep, 'get_queue_key', return_value='testqueue')
+    
+    mocker.patch.object(queue_rep, 'get_queue', return_value=[u.firebase_uid])
+    mocker.patch.object(queue_rep, 'get_player_queue', return_value=None)
+    await sio_client.connect(sio_url, namespace='/queue')
+    await sio_client.emit('join', {
+        'player_count': 2,
+    })
+    resp = await sio_client.receive()
+    assert resp[0] == 'game_started'
+    assert resp[1]['game_key'] == 'test'
+
+
+@pytest.mark.asyncio
+async def test_queue_join_leave(sio_client, sio_url, mocker, client):
+    leave_spy = mocker.spy(queue_rep, 'leave_queue')
+    
+    mocker.patch.object(queue_rep, 'get_queue', return_value=[])
+    mocker.patch.object(queue_rep, 'get_player_queue', return_value=None)
+    await sio_client.connect(sio_url, namespace='/queue')
+    await sio_client.emit('join', {'player_count': 2})
+    resp = await sio_client.receive()
+    assert 'queue_joined' == resp[0]
+    mocker.patch.object(queue_rep, 'get_player_queue', return_value='gamequeue:2')
+    await sio_client.emit('leave')
+    resp = await sio_client.receive()
+    assert 'queue_left' == resp[0]
+    assert leave_spy.call_count == 1
+    assert resp[1]['queue'] == []
+
+
+@pytest.mark.asyncio
+async def test_queue_leave_in_game(sio_client, sio_url, client):
+    
+    await sio_client.connect(sio_url, namespace='/queue')
+    await sio_client.emit('leave')
+    resp = await sio_client.receive()
+    assert resp[1] == 'You have to be in the queue to leave it!'
+
+
+@pytest.mark.asyncio
+async def test_queue_leave_player_not_in_queue(sio_client, sio_url, mocker, client):
+    mocker.patch.object(queue_rep, 'is_player_in_queue', return_value=False)
+    
+    await sio_client.connect(sio_url, namespace='/queue')
+    await sio_client.emit('leave')
+    resp = await sio_client.receive()
+    assert resp[1] == 'You have to be in the queue to leave it!'
+
+
+@pytest.mark.asyncio
+async def test_queue_leave_success(sio_client, sio_url, mocker, u):
+    mocker.patch.object(queue_rep, 'is_player_in_queue', return_value=False)
+    mocker.patch.object(queue_rep, 'join_queue', return_value=None)
+    mocker.patch.object(queue_rep, 'get_queue_key', return_value='testqueue')
+    mocker.patch.object(queue_rep, 'get_queue', return_value=[u.firebase_uid])
+    mocker.patch.object(queue_rep, 'get_player_queue', return_value=None)
+    await sio_client.connect(sio_url, namespace='/queue')
+    await sio_client.emit('join', {'player_count': 2})
+    resp = await sio_client.receive()
+    assert 'queue_joined' == resp[0]
+
+    mocker.patch.object(queue_rep, 'is_player_in_queue', return_value=True)
+    mocker.patch.object(queue_rep, 'get_player_queue', return_value='testqueue')
+    mocker.patch.object(queue_rep, 'get_queue', return_value=[])
+    await sio_client.emit('leave')
+    resp = await sio_client.receive()
+    assert resp[0] == 'queue_left'
+    assert resp[1]['queue'] == []
+
+
+@pytest.mark.asyncio
+async def test_queue_quick_reconnect(sio_client, sio_url, mocker, u):
+    
+    mocker.patch.object(queue_rep, 'join_queue', return_value=None)
+    mocker.patch.object(queue_rep, 'get_queue_key', return_value='testqueue')
+    mocker.patch.object(queue_rep, 'get_queue', return_value=[u.firebase_uid])
+    await sio_client.connect(sio_url, namespace='/queue')
+    await sio_client.emit('join', {
+        'player_count': 2
+    })
+    resp = await sio_client.receive()
+    assert resp[0] == 'queue_joined'
+    assert resp[1]['queue'] == [u.firebase_uid]
+
+    mocker.patch.object(queue_rep, 'get_player_queue', return_value='testqueue')
+    await sio_client.disconnect()
+    await asyncio.sleep(0.2)
     assert scheduler.get_job(f'send_queue_leave_event:{u.firebase_uid}')
-    socket_client.connect('/queue')
+    await sio_client.connect(sio_url, namespace='/queue')
     assert not scheduler.get_job(f'send_queue_leave_event:{u.firebase_uid}')
 
-    resp = socket_client.get_received('/queue')
-    assert len(resp) == 1 # Only queue_joined should be emitted back to player
-    assert resp[0]['name'] == 'queue_joined'
-    assert resp[0]['args'][0]['queue'] == [u.firebase_uid]
+    resp = await sio_client.receive()
+    assert resp[0] == 'queue_joined'
+    assert resp[1]['queue'] == [u.firebase_uid]
 
 
 @pytest.mark.asyncio
@@ -154,12 +182,11 @@ async def test_join_game_currently_in_handles_missing_player(mocker):
     sid = 'sid'
     current_user = SimpleNamespace(firebase_uid='user-1')
     mocker.patch('app.ws.util.get_user_by_sid', new=AsyncMock(return_value=current_user))
-    mocker.patch.object(game_room, 'get_current_game', return_value='game-1')
-    mocker.patch.object(game_room, 'get_player', return_value=None)
+    mocker.patch.object(room_rep, 'get_current_game', return_value='game-1')
+    mocker.patch.object(room_rep, 'get_player', return_value=None)
     mocker.patch('app.ws.util.join_game', new=AsyncMock(return_value=None))
     mocker.patch('app.ws.util.safe_remove_job')
     mocker.patch('app.ws.util.sio.emit', new=AsyncMock(return_value=None))
-    mocker.patch.object(game_room, 'set_player_key')
 
     result = await join_game_currently_in(sid, '/queue')
 

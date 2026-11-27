@@ -16,6 +16,13 @@ class QueueNamespace(socketio.AsyncNamespace):
             return
         safe_remove_job(f'send_queue_leave_event:{user.firebase_uid}')
         await join_game_currently_in(sid, '/queue')
+        queue = await queue_rep.get_player_queue(user.firebase_uid)
+        if queue:
+            await sio.enter_room(sid, queue, namespace='/queue')
+            q = await queue_rep.get_queue(queue)
+            await sio.emit('queue_joined', {
+                'queue': q
+            }, to=queue, namespace='/queue')
     
     async def on_disconnect(self, sid: str, reason=None):
         try:
@@ -55,11 +62,9 @@ class QueueNamespace(socketio.AsyncNamespace):
 
     async def on_join(self, sid: str, data: dict = {}):
         current_user: UserModel = await get_user_by_sid(sid, '/queue')
-        if not data: 
-            return
         if not current_user:
             return
-        if not 'player_count' in data:
+        if not data or 'player_count' not in data:
             return await sio.send('Please select the queue you wish to join', namespace='/queue')
         if await queue_rep.is_player_in_queue(current_user.firebase_uid):
             return await sio.send('You have already joined the queue', namespace='/queue')
@@ -87,7 +92,7 @@ class QueueNamespace(socketio.AsyncNamespace):
     async def on_leave(self, sid: str):
         current_user: UserModel = await get_user_by_sid(sid, '/queue')
         if not await queue_rep.is_player_in_queue(current_user.firebase_uid):
-            return
+            return await sio.send('You have to be in the queue to leave it!', namespace='/queue')
         key = await queue_rep.get_player_queue(current_user.firebase_uid)
         await queue_rep.leave_queue(current_user.firebase_uid, key)
         q = await queue_rep.get_queue(key)
